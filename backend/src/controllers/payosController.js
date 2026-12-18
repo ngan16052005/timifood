@@ -174,10 +174,15 @@ const payosController = {
 
             console.log(`[PayOS Simulate] Processing manual simulated payment for order: ${orderId}`);
 
+            const isUUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/i.test(orderId);
             const request = pool.request();
+            let queryStr = 'SELECT * FROM Orders WHERE orderCode = @orderIdStr';
+            if (isUUID) {
+                queryStr += ' OR id = @orderIdStr';
+            }
             const orderResult = await request
                 .input('orderIdStr', sql.NVarChar, orderId)
-                .query('SELECT * FROM Orders WHERE orderCode = @orderIdStr OR id = @orderIdStr');
+                .query(queryStr);
             
             const order = orderResult.recordset[0];
             

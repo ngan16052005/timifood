@@ -13,11 +13,9 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.*;
 
-import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/cart")
-@RequiredArgsConstructor
 public class CartController {
     
     private final CartItemRepository cartItemRepository;
@@ -25,6 +23,13 @@ public class CartController {
     private final ProductRepository productRepository;
     
     private final JwtUtil jwtUtil;
+
+    public CartController(CartItemRepository cartItemRepository, ProductRepository productRepository, JwtUtil jwtUtil) {
+        this.cartItemRepository = cartItemRepository;
+        this.productRepository = productRepository;
+        this.jwtUtil = jwtUtil;
+    }
+
 
     private UUID getUserIdFromRequest(HttpServletRequest request) {
         String authHeader = request.getHeader("Authorization");

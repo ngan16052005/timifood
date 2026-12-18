@@ -109,9 +109,11 @@ const initDatabase = async (pool) => {
                 CREATE INDEX IDX_Orders_UserId ON Orders(userId);
             END
         `);
+        await require('./orderSchema')(pool);
         console.log('Database and indexes initialized successfully.');
     } catch (err) {
         console.error('Failed to initialize database tables or indexes:', err);
+        throw err;
     }
 };
 

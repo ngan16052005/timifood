@@ -3,7 +3,6 @@ package com.timifood.backend.entity;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import lombok.AllArgsConstructor;
 import java.util.UUID;
 import java.util.Date;
 
@@ -11,7 +10,6 @@ import java.util.Date;
 @Table(name = "Orders")
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
 public class Order {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

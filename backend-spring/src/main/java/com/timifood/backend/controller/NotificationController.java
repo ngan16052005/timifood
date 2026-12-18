@@ -4,7 +4,6 @@ import com.timifood.backend.entity.Notification;
 import com.timifood.backend.repository.NotificationRepository;
 import com.timifood.backend.security.JwtUtil;
 import jakarta.servlet.http.HttpServletRequest;
-import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,11 +14,16 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/notifications")
-@RequiredArgsConstructor
 public class NotificationController {
 
     private final NotificationRepository notificationRepository;
     private final JwtUtil jwtUtil;
+
+    public NotificationController(NotificationRepository notificationRepository, JwtUtil jwtUtil) {
+        this.notificationRepository = notificationRepository;
+        this.jwtUtil = jwtUtil;
+    }
+
 
     private String getUserIdFromToken(HttpServletRequest request) {
         String authHeader = request.getHeader("Authorization");

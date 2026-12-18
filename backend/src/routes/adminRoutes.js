@@ -3,7 +3,7 @@ const router = express.Router();
 const adminController = require('../controllers/adminController');
 const { authenticateToken, isAdmin, isStaffOrAdmin } = require('../middleware/auth');
 
-router.get('/inventory/stats', authenticateToken, isStaffOrAdmin, adminController.getInventoryStats);
+router.get('/inventory/stats', authenticateToken, isAdmin, adminController.getInventoryStats);
 router.get('/admin/stats/report', authenticateToken, isAdmin, adminController.getStatsReport);
 router.get('/admin/reviews', authenticateToken, isAdmin, adminController.getAdmin_reviews);
 router.delete('/admin/reviews/:id', authenticateToken, isAdmin, adminController.deleteAdmin_reviews_id);
@@ -24,6 +24,6 @@ router.get('/admin/purchase-orders', authenticateToken, isAdmin, adminController
 router.post('/admin/purchase-orders', authenticateToken, isAdmin, adminController.createAdmin_purchase_order);
 router.delete('/admin/purchase-orders/:id', authenticateToken, isAdmin, adminController.deleteAdmin_purchase_order);
 
-router.post('/admin/ai-insights', adminController.getAiInsights);
+router.post('/admin/ai-insights', authenticateToken, isAdmin, adminController.getAiInsights);
 
 module.exports = router;

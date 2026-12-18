@@ -1,8 +1,8 @@
 let BACKEND_URL;
 let SOCKET_URL;
 if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-    BACKEND_URL = 'http://localhost:8080'; // Hỗ trợ chạy qua Live Server
-    SOCKET_URL = 'http://localhost:9092'; // Socket Server trên Spring Boot chạy cổng 9092
+    BACKEND_URL = 'http://localhost:3500'; // Đã đổi sang Node.js Server
+    SOCKET_URL = 'http://localhost:3500'; // Socket Server trên Node.js
 } else {
     BACKEND_URL = window.location.origin; // Hỗ trợ tự động nhận Ngrok, Render, hoặc Domain thật
     // Nếu deploy lên hosting thực tế, nên cài đặt proxy hoặc đổi logic tương tự backend url

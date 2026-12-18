@@ -12,16 +12,21 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 import java.util.Optional;
 
-import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/users")
-@RequiredArgsConstructor
 public class UserController {
     
     private final UserService userService;
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;
+
+    public UserController(UserService userService, JdbcTemplate jdbcTemplate, PasswordEncoder passwordEncoder) {
+        this.userService = userService;
+        this.jdbcTemplate = jdbcTemplate;
+        this.passwordEncoder = passwordEncoder;
+    }
+
 
     @GetMapping
     public ResponseEntity<?> getAllUsers() {

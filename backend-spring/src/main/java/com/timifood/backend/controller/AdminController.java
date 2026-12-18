@@ -9,7 +9,6 @@ import com.timifood.backend.repository.StockHistoryRepository;
 import com.timifood.backend.repository.StockImportRepository;
 import com.timifood.backend.repository.SupplierRepository;
 import com.timifood.backend.security.JwtUtil;
-import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,7 +18,6 @@ import java.util.*;
 
 @RestController
 @RequestMapping("/api")
-@RequiredArgsConstructor
 public class AdminController {
 
     private final JdbcTemplate jdbcTemplate;
@@ -28,6 +26,16 @@ public class AdminController {
     private final StockImportRepository stockImportRepository;
     private final StockHistoryRepository stockHistoryRepository;
     private final JwtUtil jwtUtil;
+
+    public AdminController(JdbcTemplate jdbcTemplate, SupplierRepository supplierRepository, PurchaseOrderRepository purchaseOrderRepository, StockImportRepository stockImportRepository, StockHistoryRepository stockHistoryRepository, JwtUtil jwtUtil) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.supplierRepository = supplierRepository;
+        this.purchaseOrderRepository = purchaseOrderRepository;
+        this.stockImportRepository = stockImportRepository;
+        this.stockHistoryRepository = stockHistoryRepository;
+        this.jwtUtil = jwtUtil;
+    }
+
 
     @GetMapping("/inventory/stats")
     public ResponseEntity<?> getInventoryStats() {

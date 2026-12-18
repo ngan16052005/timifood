@@ -13,10 +13,13 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/news")
-@RequiredArgsConstructor
 public class NewsController {
 
     private final NewsRepository newsRepository;
+
+    public NewsController(NewsRepository newsRepository) {
+        this.newsRepository = newsRepository;
+    }
 
     @GetMapping
     public ResponseEntity<?> getPublicNews() {

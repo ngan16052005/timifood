@@ -13,7 +13,7 @@ const transporter = nodemailer.createTransport({
     socketTimeout: 5000
 });
 
-if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+if (process.env.EMAIL_USER && process.env.EMAIL_PASS && process.env.NODE_ENV !== 'test') {
     transporter.verify((error, success) => {
         if (error) {
             console.error("[Email] Nodemailer transporter verification failed:", error.message);
@@ -21,7 +21,7 @@ if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
             console.log("[Email] Nodemailer transporter connection established successfully and ready.");
         }
     });
-} else {
+} else if (process.env.NODE_ENV !== 'test') {
     console.warn("[Email] Nodemailer skipping validation: No credentials provided in environment.");
 }
 

@@ -33,6 +33,10 @@ const chatHistoryController = {
 
     getChatHistorySessionid: async (req, res) => {
     try {
+        const isUUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(req.params.sessionId);
+        if (!isUUID) {
+            return res.status(404).json({ success: false, message: 'Phiên chat không tồn tại' });
+        }
         const result = await pool.request()
             .input('sessionId', sql.UniqueIdentifier, req.params.sessionId)
             .query('SELECT * FROM ChatMessages WHERE sessionId = @sessionId ORDER BY timestamp ASC');
@@ -45,6 +49,10 @@ const chatHistoryController = {
 
     deleteChatHistorySessionid: async (req, res) => {
     try {
+        const isUUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(req.params.sessionId);
+        if (!isUUID) {
+            return res.status(404).json({ success: false, message: 'Phiên chat không tồn tại' });
+        }
         await pool.request()
             .input('sessionId', sql.UniqueIdentifier, req.params.sessionId)
             .query('DELETE FROM ChatSessions WHERE id = @sessionId'); // Cascade will delete messages

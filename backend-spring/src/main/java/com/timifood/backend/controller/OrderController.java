@@ -15,16 +15,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import lombok.RequiredArgsConstructor;
 
 @RestController
-@RequiredArgsConstructor
 @RequestMapping("/api/orders")
 public class OrderController {
     
     private final OrderService orderService;
     private final JwtUtil jwtUtil;
     private final JdbcTemplate jdbcTemplate;
+
+    public OrderController(OrderService orderService, JwtUtil jwtUtil, JdbcTemplate jdbcTemplate) {
+        this.orderService = orderService;
+        this.jwtUtil = jwtUtil;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
 
     // Trích xuất ID từ chuỗi Token an toàn
     private UUID getUserIdFromRequest(HttpServletRequest request) {

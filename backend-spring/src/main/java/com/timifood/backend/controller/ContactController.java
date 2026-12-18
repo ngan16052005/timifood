@@ -12,10 +12,13 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/contacts")
-@RequiredArgsConstructor
 public class ContactController {
 
     private final ContactRepository contactRepository;
+
+    public ContactController(ContactRepository contactRepository) {
+        this.contactRepository = contactRepository;
+    }
 
     @PostMapping
     @Transactional

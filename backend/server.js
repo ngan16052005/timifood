@@ -19,10 +19,6 @@ const { globalLimiter, loginLimiter, otpLimiter, resetPasswordLimiter, registerL
 const { cacheMiddleware, clearCache } = require('./src/middleware/cache');
 const { transporter, sendOrderEmail, sendContactEmail, sendReplyEmail } = require('./src/helpers/email');
 
-const { PayOS } = require('@payos/node');
-const payos = (process.env.PAYOS_CLIENT_ID && process.env.PAYOS_API_KEY && process.env.PAYOS_CHECKSUM_KEY)
-    ? new PayOS(process.env.PAYOS_CLIENT_ID, process.env.PAYOS_API_KEY, process.env.PAYOS_CHECKSUM_KEY)
-    : null;
 
 const { GoogleGenAI } = require('@google/genai');
 const ai = process.env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }) : null;
@@ -80,8 +76,9 @@ app.use((req, res, next) => {
 app.use(cors({
     origin: parsedCorsOrigin,
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
-    credentials: true
+    credentials: parsedCorsOrigin !== '*'
 }));
+app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false, crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' }, strictTransportSecurity: process.env.NODE_ENV === 'production' ? undefined : false }));
 app.use(globalLimiter);
 app.use(compression()); app.use(bodyParser.json({ limit: '50mb' }));
 app.use(bodyParser.urlencoded({ limit: '50mb', extended: true }));
@@ -148,9 +145,7 @@ app.use('/api', require('./src/routes/authRoutes'));
 app.get('/api/push/public-key', (req, res) => {
     res.json({ publicKey: process.env.VAPID_PUBLIC_KEY || '' });
 });
-app.post('/api/push/subscribe', authenticateToken, (req, res) => {
-    res.json({ success: true });
-});
+
 
 app.use('/api', require('./src/routes/newsRoutes'));
 

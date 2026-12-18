@@ -3,7 +3,6 @@ package com.timifood.backend.controller;
 import com.timifood.backend.dto.ResponseObject;
 import com.timifood.backend.entity.Product;
 import com.timifood.backend.service.ProductService;
-import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,11 +16,16 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/products")
-@RequiredArgsConstructor
 public class ProductController {
 
     private final ProductService productService;
     private final JdbcTemplate jdbcTemplate;
+
+    public ProductController(ProductService productService, JdbcTemplate jdbcTemplate) {
+        this.productService = productService;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
 
     // API: GET /api/products
     @GetMapping

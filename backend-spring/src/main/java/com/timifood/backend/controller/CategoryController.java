@@ -11,15 +11,19 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
-import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/categories")
-@RequiredArgsConstructor
 public class CategoryController {
     
     private final CategoryService categoryService;
     private final JdbcTemplate jdbcTemplate;
+
+    public CategoryController(CategoryService categoryService, JdbcTemplate jdbcTemplate) {
+        this.categoryService = categoryService;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
 
     @GetMapping
     public ResponseEntity<List<Category>> getAllCategories() {

@@ -40,7 +40,21 @@ async function connectDB(retries = 5, delay = 5000) {
     return poolPromise;
 }
 
+async function closeDB() {
+    if (poolPromise) {
+        try {
+            const pool = await poolPromise;
+            await pool.close();
+        } catch (e) {
+            // Ignore if already closed
+        } finally {
+            poolPromise = null;
+        }
+    }
+}
+
 module.exports = {
     sql,
-    connectDB
+    connectDB,
+    closeDB
 };

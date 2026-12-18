@@ -41,6 +41,9 @@ exports.login = async (req, res) => {
             }
 
             if (isMatch) {
+                if (user.status === 0) {
+                    return res.status(403).json({ success: false, message: 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.' });
+                }
                 // Create JWT Token
                 const token = jwt.sign({ id: user.id, phone: user.phone, userType: user.userType },
                     SECRET_KEY,
@@ -575,9 +578,17 @@ exports.change_password = async (req, res) => {
             return res.status(400).json({ message: 'Vui lòng nhập đầy đủ thông tin' });
         }
 
-        const result = await pool.request()
-            .input('phone', sql.NVarChar, userId)
-            .query('SELECT password FROM Users WHERE phone=@phone');
+        const isUUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(userId);
+        let result;
+        if (isUUID) {
+            result = await pool.request()
+                .input('id', sql.UniqueIdentifier, userId)
+                .query('SELECT password FROM Users WHERE id=@id');
+        } else {
+            result = await pool.request()
+                .input('phone', sql.NVarChar, req.user.phone || userId)
+                .query('SELECT password FROM Users WHERE phone=@phone');
+        }
 
         if (result.recordset.length === 0) {
             return res.status(404).json({ message: 'Không tìm thấy người dùng' });
@@ -597,10 +608,17 @@ exports.change_password = async (req, res) => {
         }
 
         const hashedNewPassword = await bcrypt.hash(newPassword, 10);
-        await pool.request()
-            .input('phone', sql.NVarChar, userId)
-            .input('password', sql.NVarChar, hashedNewPassword)
-            .query('UPDATE Users SET password=@password WHERE phone=@phone');
+        if (isUUID) {
+            await pool.request()
+                .input('id', sql.UniqueIdentifier, userId)
+                .input('password', sql.NVarChar, hashedNewPassword)
+                .query('UPDATE Users SET password=@password WHERE id=@id');
+        } else {
+            await pool.request()
+                .input('phone', sql.NVarChar, req.user.phone || userId)
+                .input('password', sql.NVarChar, hashedNewPassword)
+                .query('UPDATE Users SET password=@password WHERE phone=@phone');
+        }
 
         res.json({ success: true, message: 'Đổi mật khẩu thành công' });
     } catch (err) {

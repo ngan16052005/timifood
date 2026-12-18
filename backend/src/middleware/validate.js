@@ -10,7 +10,7 @@ const validate = (schema) => (req, res, next) => {
         next();
     } catch (err) {
         if (err instanceof z.ZodError) {
-            const errorMessages = err.errors.map((e) => `${e.path.join('.')} - ${e.message}`);
+            const errorMessages = err.issues.map((e) => `${e.path.join('.')} - ${e.message}`);
             return res.status(400).json({
                 success: false,
                 message: 'Dữ liệu đầu vào không hợp lệ',

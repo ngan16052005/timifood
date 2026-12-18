@@ -4,11 +4,6 @@ const crypto = require('crypto');
 const webpush = require('web-push');
 const { sendOrderEmail } = require('../helpers/email');
 const { startSimulation, stopSimulation } = require('../helpers/shipperSimulation');
-const { PayOS } = require('@payos/node');
-const payos = (process.env.PAYOS_CLIENT_ID && process.env.PAYOS_API_KEY && process.env.PAYOS_CHECKSUM_KEY)
-    ? new PayOS(process.env.PAYOS_CLIENT_ID, process.env.PAYOS_API_KEY, process.env.PAYOS_CHECKSUM_KEY)
-    : null;
-
 async function resolveOrderId(paramId) {
     const isUUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/i.test(paramId);
     if (isUUID) return paramId;
@@ -16,7 +11,7 @@ async function resolveOrderId(paramId) {
         .input('orderCode', sql.NVarChar, paramId)
         .query('SELECT id FROM Orders WHERE orderCode = @orderCode');
     if (result.recordset.length > 0) return result.recordset[0].id;
-    return paramId; // Return original if not found (will probably throw SQL error, which is expected for invalid IDs)
+    throw fail(404, 'Không tìm thấy đơn hàng');
 }
 
 
@@ -24,168 +19,74 @@ let pool;
 connectDB().then(p => pool = p).catch(console.error);
 
 
+const { fail, transaction, getOrder, requireOwner, priceOrder, reserveItems, releaseItems, invalidateProducts } = require('../helpers/orderTransaction');
+
+function orderError(res, error) {
+    if (!error.status) console.error('Order operation failed:', error);
+    return res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Không thể xử lý đơn hàng, vui lòng thử lại' });
+}
+
+// Notifications run only after commit and cannot turn a successful order into a failure.
+async function notify(req, ...args) {
+    try { await req.app.locals.createNotification?.(...args); }
+    catch (error) { console.error('Order notification failed:', error.message); }
+}
+
 exports.deleteOrder = async (req, res) => {
     try {
-        const id = await resolveOrderId(req.params.id);
-        
-        // Transaction to delete both details and the order
-        const transaction = new sql.Transaction(pool);
-        await transaction.begin();
-        try {
-            await transaction.request()
-                .input('orderId', sql.NVarChar, id)
-                .query('DELETE FROM OrderDetails WHERE orderId = @orderId');
-            
-            await transaction.request()
-                .input('id', sql.NVarChar, id)
-                .query('DELETE FROM Orders WHERE id = @id');
-            
-            await transaction.commit();
-            res.json({ success: true, message: 'Order deleted successfully' });
-        } catch (err) {
-            await transaction.rollback();
-            throw err;
-        }
-    } catch (err) {
-        console.error("Delete order error:", err);
-        res.status(500).json({ message: 'Error deleting order' });
-    }
+        await transaction(async tx => {
+            const order = await getOrder(tx, req.params.id);
+            if (req.user.userType !== 1) requireOwner(order, req.user);
+            if (![2, 3].includes(order.status)) throw fail(409, 'Chỉ được xóa đơn đã hoàn thành hoặc đã hủy');
+            if (order.payosOrderCode || order.paymentStatus === 'paid') throw fail(409, 'Cần giữ đơn thanh toán trực tuyến để đối soát');
+            await tx.request().input('id', sql.UniqueIdentifier, order.id).query('DELETE FROM OrderDetails WHERE orderId = @id; DELETE FROM Orders WHERE id = @id');
+        });
+        res.json({ success: true, message: 'Đã xóa đơn hàng' });
+    } catch (error) { orderError(res, error); }
 };
 
-exports.createOrder = async (req, res) => {
-    console.log('Received order request:', JSON.stringify(req.body, null, 2));
-    const transaction = new sql.Transaction(pool);
-    try {
-        const order = req.body;
-        if (!order || !order.chitiet || !Array.isArray(order.chitiet)) {
-            throw new Error('Invalid order data: missing chitiet array');
-        }
-
-        // Generate Order ID if not provided or to ensure uniqueness
-        const countResult = await pool.request().query("SELECT MAX(CAST(SUBSTRING(orderCode, 3, LEN(orderCode)) AS INT)) as maxId FROM Orders WHERE orderCode LIKE 'DH%'");
-        const maxId = countResult.recordset[0].maxId || 0;
-        const finalId = 'DH' + (maxId + 1).toString().padStart(3, '0');
-        const newOrderId = require('crypto').randomUUID();
-
-        await transaction.begin();
-
-        const orderRequest = new sql.Request(transaction);
-        console.log('Inserting order:', finalId);
-        const userId = order.khachhang;
-
-        await orderRequest
-            .input('id', sql.UniqueIdentifier, newOrderId)
-            .input('orderCode', sql.NVarChar, finalId)
-            .input('userId', sql.UniqueIdentifier, userId)
-            .input('totalPrice', sql.Float, order.tongtien)
-            .input('deliveryType', sql.NVarChar, order.hinhthucgiao)
-            .input('deliveryTime', sql.NVarChar, order.thoigiangiao)
-            .input('deliveryDate', sql.DateTime, order.ngaygiaohang ? new Date(order.ngaygiaohang) : null)
-            .input('receiverName', sql.NVarChar, order.tenguoinhan)
-            .input('receiverPhone', sql.NVarChar, order.sdtnhan)
-            .input('receiverAddress', sql.NVarChar, order.diachinhan)
-            .input('lat', sql.Float, order.lat || null)
-            .input('lng', sql.Float, order.lng || null)
-            .input('note', sql.NVarChar, order.ghichu || '')
-            .input('voucherCode', sql.NVarChar, order.voucherCode || null)
-            .input('discountAmount', sql.Int, parseInt(order.discountAmount) || 0)
-            .input('shippingFee', sql.Int, parseInt(order.shippingFee) || 0)
-            .input('status', sql.Int, 0)
-            .query(`INSERT INTO Orders (id, orderCode, userId, totalPrice, deliveryType, deliveryTime, deliveryDate, receiverName, receiverPhone, receiverAddress, lat, lng, note, voucherCode, discountAmount, shippingFee, orderDate, status) 
-                    VALUES (@id, @orderCode, @userId, @totalPrice, @deliveryType, @deliveryTime, @deliveryDate, @receiverName, @receiverPhone, @receiverAddress, @lat, @lng, @note, @voucherCode, @discountAmount, @shippingFee, GETUTCDATE(), @status)`);
-
-        // Notify user about successful order
-        console.log(`[Order] Notifying customer: ${userId}`);
-        await req.app.locals.createNotification(userId, "Đơn hàng mới", `Đơn hàng #${finalId} đã được đặt thành công!`, "order");
-        
-        // Fetch user email for notification
-        const userResult = await pool.request()
-            .input('userId', sql.UniqueIdentifier, userId)
-            .query('SELECT email FROM Users WHERE id = @userId');
-        
-        if (userResult.recordset.length > 0 && userResult.recordset[0].email) {
-            const customerEmail = userResult.recordset[0].email;
-            sendOrderEmail(finalId, customerEmail, "Đã đặt hàng (Chờ xác nhận)", {
-                totalPrice: order.tongtien,
-                receiverAddress: order.diachinhan,
-                receiverPhone: order.sdtnhan
-            });
-        }
-
-        // Notify Admins
-        console.log(`[Order] Notifying Admins`);
-        await req.app.locals.createNotification("ADMIN", "Đơn hàng mới", `Có đơn hàng mới #${finalId} từ ${userId}`, "order");
-
-        console.log('Inserting details for order:', finalId);
-        for (const item of order.chitiet) {
-            // Check stock first
-            const checkStockReq = new sql.Request(transaction);
-            const stockResult = await checkStockReq
-                .input('pId', sql.UniqueIdentifier, item.id)
-                .query('SELECT stock, title, minStock, movingAverageCost FROM Products WHERE id = @pId');
-
-            const product = stockResult.recordset[0];
-            if (!product || product.stock < parseInt(item.soluong)) {
-                throw new Error(`Sản phẩm "${product ? product.title : item.id}" không đủ số lượng trong kho!`);
-            }
-
-            // Insert order details
-            const detailRequest = new sql.Request(transaction);
-            await detailRequest
-                .input('orderId', sql.UniqueIdentifier, newOrderId)
-                .input('productId', sql.UniqueIdentifier, item.id)
-                .input('price', sql.Float, parseFloat(item.price))
-                .input('costPrice', sql.Float, product.movingAverageCost || 0)
-                .input('quantity', sql.Int, parseInt(item.soluong))
-                .input('note', sql.NVarChar, item.note || '')
-                .query(`INSERT INTO OrderDetails (orderId, productId, price, costPrice, quantity, note) 
-                        VALUES (@orderId, @productId, @price, @costPrice, @quantity, @note)`);
-
-            // Decrease stock
-            if (product && product.stock !== undefined) {
-                const updateStockReq = new sql.Request(transaction);
-                await updateStockReq
-                    .input('pId', sql.UniqueIdentifier, item.id)
-                    .input('q', sql.Int, parseInt(item.soluong))
-                    .query('UPDATE Products SET stock = stock - @q WHERE id = @pId');
-                
-                // Check minStock Warning
-                const remainingStock = product.stock - parseInt(item.soluong);
-                const limit = product.minStock !== undefined && product.minStock !== null ? product.minStock : 5;
-                if (remainingStock <= limit) {
-                    if (typeof req.app.locals.createNotification === 'function') {
-                        req.app.locals.createNotification('all_staff', `CẢNH BÁO TỒN KHO: Sản phẩm "${product.title}" sắp hết. Chỉ còn ${remainingStock} phần!`, 'warning');
-                    }
-                }
-            }
-        }
-
-        // Update Voucher usage count
-        if (order.voucherCode) {
-            const voucherCodes = order.voucherCode.split(',').map(c => c.trim());
-            for (const code of voucherCodes) {
-                const updateVoucherReq = new sql.Request(transaction);
-                await updateVoucherReq
-                    .input('code', sql.NVarChar, code)
-                    .query(`UPDATE Vouchers SET usedCount = ISNULL(usedCount, 0) + 1, 
-                            status = CASE WHEN ISNULL(usedCount, 0) + 1 >= usageLimit THEN 0 ELSE status END 
-                            WHERE code = @code`);
-            }
-        }
-
-        await transaction.commit();
-        res.status(201).json({ success: true, message: 'Order created successfully', orderId: finalId });
-    } catch (err) {
-        try {
-            if (transaction && transaction._aborted === false && transaction._committed === false) {
-                await transaction.rollback();
-            }
-        } catch (rollbackErr) {
-            console.error('Rollback Error:', rollbackErr);
-        }
-        console.error('Order Error:', err);
-        res.status(500).json({ message: 'Error creating order', error: err.message });
+async function saveOrder(tx, body, userId, existing) {
+    const priced = await priceOrder(tx, body, userId);
+    const id = existing?.id || crypto.randomUUID();
+    const orderCode = existing?.orderCode || 'DH' + String((await tx.request()
+        .query('SELECT NEXT VALUE FOR dbo.OrderNumberSequence AS value')).recordset[0].value).padStart(3, '0');
+    const request = tx.request().input('id', sql.UniqueIdentifier, id).input('orderCode', sql.NVarChar, orderCode)
+        .input('userId', sql.UniqueIdentifier, userId).input('totalPrice', sql.Float, priced.totalPrice)
+        .input('deliveryType', sql.NVarChar, body.hinhthucgiao).input('deliveryTime', sql.NVarChar, body.thoigiangiao || '')
+        .input('deliveryDate', sql.DateTime, body.ngaygiaohang ? new Date(body.ngaygiaohang) : null)
+        .input('receiverName', sql.NVarChar, body.tenguoinhan).input('receiverPhone', sql.NVarChar, body.sdtnhan)
+        .input('receiverAddress', sql.NVarChar, body.diachinhan).input('lat', sql.Float, body.lat ?? null)
+        .input('lng', sql.Float, body.lng ?? null).input('note', sql.NVarChar, body.ghichu || body.note || '')
+        .input('voucherCode', sql.NVarChar, priced.codes.join(',') || null)
+        .input('discountAmount', sql.Int, priced.discountAmount).input('shippingFee', sql.Int, priced.shippingFee)
+        .input('paymentMethod', sql.NVarChar, body.paymentMethod);
+    if (existing) {
+        await request.query('UPDATE Orders SET totalPrice=@totalPrice, deliveryType=@deliveryType, deliveryTime=@deliveryTime, deliveryDate=@deliveryDate, receiverName=@receiverName, receiverPhone=@receiverPhone, receiverAddress=@receiverAddress, lat=@lat, lng=@lng, note=@note, voucherCode=@voucherCode, discountAmount=@discountAmount, shippingFee=@shippingFee, paymentMethod=@paymentMethod WHERE id=@id');
+    } else {
+        await request.query('INSERT INTO Orders (id, orderCode, userId, totalPrice, deliveryType, deliveryTime, deliveryDate, receiverName, receiverPhone, receiverAddress, lat, lng, note, voucherCode, discountAmount, shippingFee, orderDate, status, paymentMethod) VALUES (@id, @orderCode, @userId, @totalPrice, @deliveryType, @deliveryTime, @deliveryDate, @receiverName, @receiverPhone, @receiverAddress, @lat, @lng, @note, @voucherCode, @discountAmount, @shippingFee, GETUTCDATE(), 0, @paymentMethod)');
     }
+    await reserveItems(tx, id, priced);
+    return { ...priced, id, orderCode };
+}
+
+exports.createOrder = async (req, res) => {
+    try {
+        const order = await transaction(tx => saveOrder(tx, req.body, req.user.id));
+        invalidateProducts();
+        await notify(req, req.user.id, 'Đơn hàng mới', 'Đơn hàng #' + order.orderCode + ' đã được đặt thành công!', 'order');
+        await notify(req, 'ADMIN', 'Đơn hàng mới', 'Có đơn hàng mới #' + order.orderCode, 'order');
+        for (const item of order.items.filter(item => item.remainingStock <= item.minStock)) {
+            await notify(req, 'ADMIN', 'Cảnh báo tồn kho', 'Món ' + item.title + ' còn ' + item.remainingStock + ' phần', 'warning');
+        }
+        try {
+            const user = await pool.request().input('id', sql.UniqueIdentifier, req.user.id).query('SELECT email FROM Users WHERE id=@id');
+            if (user.recordset[0]?.email) await sendOrderEmail(order.orderCode, user.recordset[0].email, 'Chờ xử lý', {
+                totalPrice: order.totalPrice, receiverAddress: req.body.diachinhan, receiverPhone: req.body.sdtnhan
+            });
+        } catch (error) { console.error('Order email failed:', error.message); }
+        res.status(201).json({ success: true, orderId: order.orderCode, totalPrice: order.totalPrice,
+            shippingFee: order.shippingFee, discountAmount: order.discountAmount });
+    } catch (error) { orderError(res, error); }
 };
 
 exports.getOrdersPaginated = async (req, res) => {
@@ -350,7 +251,9 @@ exports.getOrders = async (req, res) => {
 
 exports.getOrderDetails = async (req, res) => {
     try {
-        const id = await resolveOrderId(req.params.id);
+        const order = await getOrder(pool, req.params.id, false);
+        if (![1, 2, 3].includes(req.user.userType)) requireOwner(order, req.user);
+        const id = order.id;
         const result = await pool.request()
             .input('orderId', sql.NVarChar, id)
             .query('SELECT od.*, p.title, p.img FROM OrderDetails od JOIN Products p ON od.productId = p.id WHERE od.orderId = @orderId');
@@ -360,181 +263,82 @@ exports.getOrderDetails = async (req, res) => {
             soluong: d.quantity
         })));
     } catch (err) {
-        res.status(500).json({ message: 'Error fetching order details' });
+        orderError(res, err);
     }
 };
 
 exports.cancelOrder = async (req, res) => {
     try {
-        const id = await resolveOrderId(req.params.id);
-        const userId = req.user.id;
-
-        // Check if order exists and belongs to user and is still processing
-        const orderCheck = await pool.request()
-            .input('id', sql.NVarChar, id)
-            .query('SELECT userId, status FROM Orders WHERE id = @id');
-
-        if (orderCheck.recordset.length === 0) {
-            return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
-        }
-
-        const order = orderCheck.recordset[0];
-        if (order.userId !== userId) {
-            return res.status(403).json({ message: 'Bạn không có quyền hủy đơn hàng này' });
-        }
-
-        if (order.status !== 0) {
-            return res.status(400).json({ message: 'Chỉ có thể hủy đơn hàng đang xử lý' });
-        }
-
-        await pool.request()
-            .input('id', sql.NVarChar, id)
-            .query('UPDATE Orders SET status = 3 WHERE id = @id'); // 3 = Cancelled
-
-        // Notify Admin about the cancellation
-        await req.app.locals.createNotification("ADMIN", "Đơn hàng hủy", `Đơn hàng #${id} đã bị khách hàng (${userId}) hủy!`, "cancel");
-
-        res.json({ success: true, message: 'Đã hủy đơn hàng thành công' });
-    } catch (err) {
-        console.error("Cancel order error:", err);
-        res.status(500).json({ message: 'Lỗi server khi hủy đơn hàng' });
-    }
+        const order = await transaction(async tx => {
+            const order = await getOrder(tx, req.params.id);
+            requireOwner(order, req.user);
+            if (order.status === 3) return order;
+            if (order.status !== 0) throw fail(409, 'Chỉ có thể hủy đơn hàng đang chờ xử lý');
+            if (order.paymentStatus === 'paid') throw fail(409, 'Đơn đã thanh toán cần liên hệ cửa hàng để hoàn tiền');
+            await releaseItems(tx, order);
+            await tx.request().input('id', sql.UniqueIdentifier, order.id).query('UPDATE Orders SET status=3 WHERE id=@id');
+            return order;
+        });
+        invalidateProducts();
+        if (order.status !== 3) await notify(req, 'ADMIN', 'Đơn hàng hủy', 'Đơn hàng #' + order.orderCode + ' đã bị khách hàng hủy', 'cancel');
+        res.json({ success: true, message: 'Đã hủy đơn hàng' });
+    } catch (error) { orderError(res, error); }
 };
 
 exports.updateOrder = async (req, res) => {
-    const transaction = new sql.Transaction(pool);
     try {
-        const id = await resolveOrderId(req.params.id);
-        const { note, chitiet, shippingFee, discountAmount } = req.body;
-        const items = chitiet; // Map to items for compatibility with existing logic
-        const userId = req.user.id;
-
-        // 1. Check permissions
-        const orderCheck = await pool.request()
-            .input('id', sql.NVarChar, id)
-            .query('SELECT userId, status FROM Orders WHERE id = @id');
-
-        if (orderCheck.recordset.length === 0) {
-            return res.status(404).json({ message: 'Không tìm thấy đơn hàng' });
-        }
-
-        const order = orderCheck.recordset[0];
-        if (order.userId !== userId) {
-            return res.status(403).json({ message: 'Bạn không có quyền sửa đơn hàng này' });
-        }
-
-        if (order.status !== 0) {
-            return res.status(400).json({ message: 'Chỉ có thể sửa đơn hàng đang chờ xử lý' });
-        }
-
-        await transaction.begin();
-
-        if (!items || !Array.isArray(items)) {
-            throw new Error('Danh sách món ăn không hợp lệ');
-        }
-
-        // 2. Calculate new total price
-        let newTotalPrice = 0;
-        for (const item of items) {
-            const itemPrice = item.price || item.priceValue || 0;
-            const itemQty = item.quantity || item.soluong || 0;
-            newTotalPrice += (itemPrice * itemQty);
-        }
-        newTotalPrice = newTotalPrice + (shippingFee || 0) - (discountAmount || 0);
-
-        // 3. Update Orders table
-        await transaction.request()
-            .input('id', sql.NVarChar, id)
-            .input('note', sql.NVarChar, note || '')
-            .input('totalPrice', sql.Float, newTotalPrice)
-            .query('UPDATE Orders SET note = @note, totalPrice = @totalPrice WHERE id = @id');
-
-        // 4. Update OrderDetails table
-        await transaction.request()
-            .input('orderId', sql.NVarChar, id)
-            .query('DELETE FROM OrderDetails WHERE orderId = @orderId');
-
-        for (const item of items) {
-            const itemPrice = item.price || item.priceValue || 0;
-            const itemQty = item.quantity || item.soluong || 0;
-
-            await transaction.request()
-                .input('orderId', sql.UniqueIdentifier, id)
-                .input('productId', sql.UniqueIdentifier, item.id)
-                .input('quantity', sql.Int, itemQty)
-                .input('price', sql.Float, itemPrice)
-                .input('note', sql.NVarChar, item.note || '')
-                .query(`INSERT INTO OrderDetails (orderId, productId, quantity, price, note) 
-                        VALUES (@orderId, @productId, @quantity, @price, @note)`);
-        }
-
-
-        await transaction.commit();
-        res.json({ success: true, message: 'Cập nhật đơn hàng thành công', newTotalPrice });
-    } catch (err) {
-        try {
-            await transaction.rollback();
-        } catch (e) {
-            // Ignore rollback errors if transaction hasn't started
-        }
-        console.error("DETAILED Update order error:", err);
-        res.status(500).json({ message: 'Lỗi server khi cập nhật đơn hàng: ' + err.message });
-    }
-
+        const order = await transaction(async tx => {
+            const existing = await getOrder(tx, req.params.id);
+            requireOwner(existing, req.user);
+            if (existing.status !== 0 || existing.payosOrderCode || existing.paymentStatus === 'paid') {
+                throw fail(409, 'Chỉ được sửa đơn chờ xử lý chưa tạo liên kết thanh toán');
+            }
+            await releaseItems(tx, existing);
+            await tx.request().input('id', sql.UniqueIdentifier, existing.id).query('DELETE FROM OrderDetails WHERE orderId=@id');
+            return saveOrder(tx, req.body, req.user.id, existing);
+        });
+        invalidateProducts();
+        res.json({ success: true, message: 'Cập nhật đơn hàng thành công', orderId: order.orderCode,
+            totalPrice: order.totalPrice, newTotalPrice: order.totalPrice, shippingFee: order.shippingFee, discountAmount: order.discountAmount });
+    } catch (error) { orderError(res, error); }
 };
 
 exports.updateOrderStatus = async (req, res) => {
     try {
-        const id = await resolveOrderId(req.params.id);
         const { status } = req.body;
-
-        // Get order info and user email to notify
-        const orderInfoResult = await pool.request()
-            .input('id', sql.NVarChar, id)
-            .query(`
-                SELECT o.userId, o.totalPrice, o.receiverAddress, o.receiverPhone, u.email 
-                FROM Orders o 
-                JOIN Users u ON o.userId = u.id 
-                WHERE o.id = @id
-            `);
-        
-        await pool.request()
-            .input('id', sql.NVarChar, id)
-            .input('status', sql.Int, status)
-            .query('UPDATE Orders SET status=@status WHERE id=@id');
-        
-        if (orderInfoResult.recordset.length > 0) {
-            const orderInfo = orderInfoResult.recordset[0];
-            const statusNames = ["Chờ xử lý", "Đang giao", "Hoàn thành", "Đã hủy"];
-            const statusName = statusNames[status] || "Cập nhật";
-            
-            // Logic tích điểm Loyalty (1 điểm = 1000 VNĐ)
-            if (status === 2) {
-                const addedPoints = Math.floor(orderInfo.totalPrice / 1000);
-                try {
-                    await pool.request()
-                        .input('userId', sql.UniqueIdentifier, orderInfo.userId)
-                        .input('points', sql.Int, addedPoints)
-                        .input('totalSpent', sql.Int, orderInfo.totalPrice)
-                        .query(`
-                            UPDATE Users 
-                            SET points = ISNULL(points, 0) + @points, 
-                                totalSpent = ISNULL(totalSpent, 0) + @totalSpent 
-                            WHERE id = @userId
-                        `);
-                    
-                    // Gửi thông báo cộng điểm cho khách hàng
-                    await req.app.locals.createNotification(
-                        orderInfo.userId, 
-                        "Tích điểm TiMi Points", 
-                        `Bạn được cộng ${addedPoints} TiMi Points từ đơn hàng #${id}.`, 
-                        "loyalty"
-                    );
-                } catch (e) {
-                    console.error("Lỗi cập nhật điểm thưởng:", e);
-                }
+        if (!Number.isInteger(status) || ![0, 1, 2, 3].includes(status)) throw fail(400, 'Trạng thái không hợp lệ');
+        const change = await transaction(async tx => {
+            const order = await getOrder(tx, req.params.id);
+            if (order.status === status) return { order, changed: false };
+            const transitions = { 0: [1, 3], 1: [2, 3], 2: [], 3: [] };
+            if (!transitions[order.status]?.includes(status)) throw fail(409, 'Không thể chuyển trạng thái đơn hàng như yêu cầu');
+            if (req.user.userType === 3 && !(order.status === 1 && status === 2)) throw fail(403, 'Shipper chỉ được xác nhận giao đơn đang vận chuyển');
+            if ([1, 2].includes(status) && ['momo', 'vnpay'].includes(order.paymentMethod) && order.paymentStatus !== 'paid') {
+                throw fail(409, 'Đơn thanh toán trực tuyến chưa được xác nhận thanh toán');
             }
-
+            if (status === 3) {
+                if (order.paymentStatus === 'paid') throw fail(409, 'Đơn đã thanh toán cần đối soát và hoàn tiền trước khi hủy');
+                await releaseItems(tx, order);
+            }
+            await tx.request().input('id', sql.UniqueIdentifier, order.id).input('status', sql.Int, status)
+                .query('UPDATE Orders SET status=@status WHERE id=@id');
+            if (status === 2) {
+                await tx.request().input('userId', sql.UniqueIdentifier, order.userId)
+                    .input('points', sql.Int, Math.floor(order.totalPrice / 1000)).input('spent', sql.Int, order.totalPrice)
+                    .query('UPDATE Users SET points=ISNULL(points,0)+@points, totalSpent=ISNULL(totalSpent,0)+@spent WHERE id=@userId');
+            }
+            return { order, changed: true };
+        });
+        if (!change.changed) return res.json({ success: true, message: 'Trạng thái đã được cập nhật trước đó' });
+        invalidateProducts();
+        const id = change.order.id;
+        const orderInfo = change.order;
+        const statusName = ['Chờ xử lý', 'Đang giao', 'Hoàn thành', 'Đã hủy'][status];
+        try {
+            const user = await pool.request().input('id', sql.UniqueIdentifier, orderInfo.userId).query('SELECT email FROM Users WHERE id=@id');
+            orderInfo.email = user.recordset[0]?.email;
+            if (status === 2) await notify(req, orderInfo.userId, 'Tích điểm TiMi Points',
+                'Bạn được cộng ' + Math.floor(orderInfo.totalPrice / 1000) + ' điểm từ đơn #' + orderInfo.orderCode, 'loyalty');
             await req.app.locals.createLog(req.user.id, 'UPDATE_ORDER_STATUS', `Cập nhật đơn hàng #${id} sang: ${statusName}`);
 
             // System Notification
@@ -586,6 +390,8 @@ exports.updateOrderStatus = async (req, res) => {
             }
         }
 
+        catch (error) { console.error("Order side effect failed:", error.message); }
+
         // Start or stop simulation based on status
         if (status === 1) { // Đang giao
             // startSimulation(req.app.locals.io, id, orderInfo.userId); // Disabled to allow real Shipper App tracking
@@ -596,7 +402,7 @@ exports.updateOrderStatus = async (req, res) => {
         res.json({ success: true, message: 'Order status updated' });
     } catch (err) {
         console.error("Update status error:", err);
-        res.status(500).json({ message: 'Error updating order status' });
+        orderError(res, err);
     }
 };
 

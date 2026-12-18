@@ -5,7 +5,6 @@ import com.timifood.backend.repository.VoucherRepository;
 import com.timifood.backend.repository.RewardPackageRepository;
 import com.timifood.backend.security.JwtUtil;
 import jakarta.servlet.http.HttpServletRequest;
-import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,13 +16,20 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/vouchers")
-@RequiredArgsConstructor
 public class VoucherController {
 
     private final VoucherRepository voucherRepository;
     private final RewardPackageRepository rewardPackageRepository;
     private final JwtUtil jwtUtil;
     private final JdbcTemplate jdbcTemplate;
+
+    public VoucherController(VoucherRepository voucherRepository, RewardPackageRepository rewardPackageRepository, JwtUtil jwtUtil, JdbcTemplate jdbcTemplate) {
+        this.voucherRepository = voucherRepository;
+        this.rewardPackageRepository = rewardPackageRepository;
+        this.jwtUtil = jwtUtil;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
 
     @GetMapping("/active")
     public ResponseEntity<List<Voucher>> getActiveVouchers(HttpServletRequest request) {

@@ -12,10 +12,13 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/admin/news")
-@RequiredArgsConstructor
 public class AdminNewsController {
 
     private final NewsRepository newsRepository;
+
+    public AdminNewsController(NewsRepository newsRepository) {
+        this.newsRepository = newsRepository;
+    }
 
     @GetMapping
     public ResponseEntity<?> getAllNews() {

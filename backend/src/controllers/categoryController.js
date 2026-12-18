@@ -37,7 +37,7 @@ exports.addCategory = async (req, res) => {
             .input('name', sql.NVarChar, name)
             .query('INSERT INTO Categories (name) VALUES (@name)');
         
-        await req.app.locals.createLog(req.user.id, 'ADD_CATEGORY', `Thêm danh mục: ${name}`);
+        if (typeof createLog === 'function') await createLog(req.user.id, 'ADD_CATEGORY', `Thêm danh mục: ${name}`);
         cache.del('categories');
         res.status(201).json({ success: true, message: 'Thêm danh mục thành công' });
     } catch (err) {
@@ -71,7 +71,7 @@ exports.updateCategory = async (req, res) => {
             .input('name', sql.NVarChar, name)
             .query('UPDATE Categories SET name = @name WHERE id = @id');
         
-        await req.app.locals.createLog(req.user.id, 'UPDATE_CATEGORY', `Cập nhật danh mục ID: ${id} sang: ${name}`);
+        if (typeof createLog === 'function') await createLog(req.user.id, 'UPDATE_CATEGORY', `Cập nhật danh mục ID: ${id} sang: ${name}`);
         cache.del('categories');
         res.json({ success: true, message: 'Cập nhật danh mục thành công' });
     } catch (err) {
@@ -106,7 +106,7 @@ exports.deleteCategory = async (req, res) => {
             .input('id', sql.Int, id)
             .query('DELETE FROM Categories WHERE id = @id');
         
-        await req.app.locals.createLog(req.user.id, 'DELETE_CATEGORY', `Xóa danh mục: ${catName} (ID: ${id})`);
+        if (typeof createLog === 'function') await createLog(req.user.id, 'DELETE_CATEGORY', `Xóa danh mục: ${catName} (ID: ${id})`);
         cache.del('categories');
         res.json({ success: true, message: 'Xóa danh mục thành công' });
     } catch (err) {

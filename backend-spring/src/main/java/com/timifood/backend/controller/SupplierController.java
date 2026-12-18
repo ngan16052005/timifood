@@ -14,10 +14,13 @@ import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/suppliers")
-@RequiredArgsConstructor
 public class SupplierController {
 
     private final SupplierRepository supplierRepository;
+
+    public SupplierController(SupplierRepository supplierRepository) {
+        this.supplierRepository = supplierRepository;
+    }
 
     @GetMapping
     public ResponseEntity<?> getSuppliers() {

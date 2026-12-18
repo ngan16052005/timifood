@@ -14,10 +14,8 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.*;
 
-import lombok.RequiredArgsConstructor;
 
 @RestController
-@RequiredArgsConstructor
 @RequestMapping("/api")
 public class ReviewController {
 
@@ -32,6 +30,14 @@ public class ReviewController {
     
     
     private final JwtUtil jwtUtil;
+
+    public ReviewController(ReviewRepository reviewRepository, UserRepository userRepository, OrderRepository orderRepository, JwtUtil jwtUtil) {
+        this.reviewRepository = reviewRepository;
+        this.userRepository = userRepository;
+        this.orderRepository = orderRepository;
+        this.jwtUtil = jwtUtil;
+    }
+
 
     private UUID getUserIdFromRequest(HttpServletRequest request) {
         String authHeader = request.getHeader("Authorization");

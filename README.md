@@ -363,11 +363,6 @@
 - **Tích hợp Google Translate:** Chuyển đổi linh hoạt giữa Tiếng Việt, Anh, Trung, Hàn, Nhật, Pháp.
 - **Giao diện Tùy chỉnh:** Dropdown menu chọn ngôn ngữ thiết kế theo phong cách Premium.
 
-### 🧪 Giai đoạn 38: Kiểm thử Tự động (Automated Testing Framework)
-
-- **Cài đặt Môi trường:** Tích hợp `jest` và `supertest`.
-- **API Integration Tests:** Viết kịch bản kiểm thử (Test Suites) cho API cốt lõi.
-
 ---
 
 ## 🚀 Đề xuất Phát triển Tương lai (Roadmap)

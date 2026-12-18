@@ -4,7 +4,6 @@ import com.timifood.backend.entity.Favorite;
 import com.timifood.backend.repository.FavoriteRepository;
 import com.timifood.backend.security.JwtUtil;
 import jakarta.servlet.http.HttpServletRequest;
-import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,11 +16,16 @@ import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/favorites")
-@RequiredArgsConstructor
 public class FavoriteController {
 
     private final FavoriteRepository favoriteRepository;
     private final JwtUtil jwtUtil;
+
+    public FavoriteController(FavoriteRepository favoriteRepository, JwtUtil jwtUtil) {
+        this.favoriteRepository = favoriteRepository;
+        this.jwtUtil = jwtUtil;
+    }
+
 
     private UUID getUserIdFromToken(HttpServletRequest request) {
         String authHeader = request.getHeader("Authorization");

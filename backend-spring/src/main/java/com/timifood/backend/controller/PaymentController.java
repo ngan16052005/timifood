@@ -15,15 +15,18 @@ import java.util.List;
 import java.util.UUID;
 import java.util.Optional;
 
-import lombok.RequiredArgsConstructor;
 
 @RestController
-@RequiredArgsConstructor
 @RequestMapping("/api/payment")
 public class PaymentController {
 
     
     private final PayOS payOS;
+
+    public PaymentController(PayOS payOS) {
+        this.payOS = payOS;
+    }
+
     
     
     private OrderRepository orderRepository;

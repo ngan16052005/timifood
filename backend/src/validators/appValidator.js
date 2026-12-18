@@ -25,11 +25,15 @@ const orderSchema = z.object({
         hinhthucgiao: z.enum(['Giao tận nơi', 'Tự đến lấy']),
         paymentMethod: z.enum(['cash', 'momo', 'vnpay']),
         ghichu: z.string().max(200).optional().nullable(),
-        voucherCode: z.string().optional().nullable(),
+        voucherCode: z.string().max(255).optional().nullable(),
+        lat: z.number().min(-90).max(90).optional().nullable(),
+        lng: z.number().min(-180).max(180).optional().nullable(),
+        ngaygiaohang: z.string().refine(value => !value || !Number.isNaN(Date.parse(value)), "Ngày giao không hợp lệ").optional(),
         chitiet: z.array(z.object({
             id: z.string().uuid("Product ID không hợp lệ"),
-            soluong: z.number().int().positive(),
-            price: z.number().nonnegative()
+            soluong: z.number().int().min(1).max(10000),
+            price: z.number().nonnegative().optional(),
+            note: z.string().max(200).optional()
         })).min(1, "Đơn hàng phải có ít nhất 1 sản phẩm")
     })
 });
